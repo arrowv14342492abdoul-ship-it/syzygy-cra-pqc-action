@@ -1,0 +1,59 @@
+{
+  "name": "@syzygy-pqc/cra-pqc-action",
+  "version": "1.0.0",
+  "description": "Apache-2.0 Open-Core GitHub Action & CLI for EU Cyber Resilience Act (Regulation (EU) 2024/2847) & NIST IR 8547 / CNSA 2.0 Post-Quantum static code scanning, CycloneDX 1.6 SBOM+CBOM generation, and FIPS 204 ML-DSA-87 signed PR compliance badges.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "author": "Syzygy Holdings B.V. (Standalone EU Entity) & Syzygy Defense, Inc. (Standalone US Entity)",
+  "homepage": "https://syzygy-pqc.eu/?scan=domain",
+  "bugs": {
+    "url": "https://github.com/arrowv14342492abdoul-ship-it/syzygy-cra-pqc-action/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/arrowv14342492abdoul-ship-it/syzygy-cra-pqc-action.git"
+  },
+  "bin": {
+    "cra-pqc-scan": "bin/cra-pqc-scan.mjs",
+    "syzygy-cra-pqc-scan": "bin/cra-pqc-scan.mjs"
+  },
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "files": [
+    "action.yml",
+    "bin/",
+    "src/",
+    "LICENSE",
+    "README.md",
+    "SECURITY.md"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "keywords": [
+    "eu-cra",
+    "cyber-resilience-act",
+    "cyclonedx",
+    "cbom",
+    "sbom",
+    "pqc",
+    "post-quantum",
+    "cnsa-2.0",
+    "nist-ir-8547",
+    "ml-dsa-87",
+    "fips-204",
+    "github-action",
+    "crypto-agility"
+  ],
+  "scripts": {
+    "test": "node --test test/craPqcAction.test.mjs",
+    "selftest": "node bin/cra-pqc-scan.mjs selftest"
+  },
+  "dependencies": {
+    "@noble/post-quantum": "^0.8.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -1,0 +1,90 @@
+name: 'SYZYGY EU CRA & Post-Quantum CBOM Gate'
+description: 'Scans repositories for quantum-vulnerable cryptography (NIST IR 8547 / CNSA 2.0), emits CycloneDX 1.6 SBOM+CBOM, scores EU CRA (2024/2847) readiness, and signs PR compliance badges with FIPS 204 ML-DSA-87.'
+author: 'Syzygy Holdings B.V. & Syzygy Defense, Inc.'
+branding:
+  icon: 'shield'
+  color: 'blue'
+
+inputs:
+  target-path:
+    description: 'Relative or absolute path of the repository directory or file to scan.'
+    required: false
+    default: '.'
+  fail-on-quantum-vuln:
+    description: 'Fail the workflow (exit code 1) when CRITICAL or HIGH quantum-vulnerable primitives are detected.'
+    required: false
+    default: 'true'
+  cra-mode:
+    description: 'EU CRA scoring profile: full | annex-i | art-14 | ce-2027'
+    required: false
+    default: 'full'
+  emit-cbom:
+    description: 'Write CycloneDX 1.6 SBOM + CBOM JSON file to disk.'
+    required: false
+    default: 'true'
+  cbom-output-path:
+    description: 'Destination path for the emitted CycloneDX 1.6 SBOM + CBOM JSON artifact.'
+    required: false
+    default: 'syzygy-cbom-cyclonedx-1.6.json'
+
+outputs:
+  verdict:
+    description: 'Compliance gate verdict (PASS or FAIL).'
+    value: ${{ steps.cra-pqc-scan.outputs.verdict }}
+  cra-score:
+    description: 'EU Cyber Resilience Act (Regulation (EU) 2024/2847) readiness score (0-100).'
+    value: ${{ steps.cra-pqc-scan.outputs.cra-score }}
+  cra-grade:
+    description: 'EU CRA readiness grade (A+, A, B, C, D, F).'
+    value: ${{ steps.cra-pqc-scan.outputs.cra-grade }}
+  findings-count:
+    description: 'Total quantum-vulnerable cryptographic findings detected.'
+    value: ${{ steps.cra-pqc-scan.outputs.findings-count }}
+  critical-high-count:
+    description: 'Count of CRITICAL and HIGH quantum-vulnerable cryptographic findings.'
+    value: ${{ steps.cra-pqc-scan.outputs.critical-high-count }}
+  cbom-path:
+    description: 'Filesystem path of the emitted CycloneDX 1.6 SBOM + CBOM JSON document.'
+    value: ${{ steps.cra-pqc-scan.outputs.cbom-path }}
+  signature-kid:
+    description: 'FIPS 204 ML-DSA-87 signing key identifier (kid) for the signed compliance verdict.'
+    value: ${{ steps.cra-pqc-scan.outputs.signature-kid }}
+  signature-b64url:
+    description: 'Base64URL-encoded 4,627-byte FIPS 204 ML-DSA-87 signature over the verdict transcript.'
+    value: ${{ steps.cra-pqc-scan.outputs.signature-b64url }}
+  badge-markdown:
+    description: 'Clean Markdown PR compliance badge linking back to https://syzygy-pqc.eu/?scan=domain.'
+    value: ${{ steps.cra-pqc-scan.outputs.badge-markdown }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Setup Node.js 22
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+
+    - name: Ensure @noble/post-quantum dependency is present
+      shell: bash
+      run: |
+        if [ ! -d "${{ github.action_path }}/node_modules/@noble/post-quantum" ]; then
+          npm --prefix "${{ github.action_path }}" install --omit=dev --no-audit --no-fund
+        fi
+
+    - name: Run SYZYGY EU CRA & Post-Quantum Scanner
+      id: cra-pqc-scan
+      shell: bash
+      env:
+        INPUT_TARGET_PATH: ${{ inputs.target-path }}
+        INPUT_FAIL_ON_QUANTUM_VULN: ${{ inputs.fail-on-quantum-vuln }}
+        INPUT_CRA_MODE: ${{ inputs.cra-mode }}
+        INPUT_EMIT_CBOM: ${{ inputs.emit-cbom }}
+        INPUT_CBOM_OUTPUT_PATH: ${{ inputs.cbom-output-path }}
+      run: |
+        node "${{ github.action_path }}/bin/cra-pqc-scan.mjs" scan "$INPUT_TARGET_PATH" \
+          --fail-on-quantum-vuln="$INPUT_FAIL_ON_QUANTUM_VULN" \
+          --cra-mode="$INPUT_CRA_MODE" \
+          --emit-cbom="$INPUT_EMIT_CBOM" \
+          --cbom-out="$INPUT_CBOM_OUTPUT_PATH" \
+          --github-output \
+          --step-summary

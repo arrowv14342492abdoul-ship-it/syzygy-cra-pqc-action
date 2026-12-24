@@ -1,0 +1,28 @@
+name: CI — SYZYGY EU CRA & Post-Quantum CBOM Action
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - run: npm run selftest
+      - name: Smoke-test composite GitHub Action against hardened source
+        uses: ./
+        with:
+          target-path: './src'
+          fail-on-quantum-vuln: 'false'
+          cra-mode: 'full'
+          emit-cbom: 'true'
+          cbom-output-path: 'ci-smoke-cbom.json'
