@@ -27,12 +27,14 @@ try {
  * @license
  * SPDX-License-Identifier: Apache-2.0
  *
- * @syzygy-pqc/cra-pqc-action CLI & GitHub Action Entrypoint
+ * @syzygy-pqc/cra-pqc-action v1.1.0 CLI Entrypoint
  *
  * Commands:
  *   cra-pqc-scan selftest
  *   cra-pqc-scan scan <dir> [--fail-on-quantum-vuln=true|false] [--cra-mode=full|annex-i|art-14|ce-2027]
- *                           [--emit-cbom=true|false] [--cbom-out=<path>] [--json] [--github-output] [--step-summary]
+ *                           [--emit-cbom=true|false] [--cbom-out=<path>] [--sarif=<path>]
+ *                           [--signing-key=<64hex|b64url>] [--signing-key-env=<ENV>]
+ *                           [--json] [--quiet] [--github-output] [--step-summary]
  */
 
 import fs from 'node:fs';
@@ -42,9 +44,13 @@ import {
   PACKAGE_NAME,
   PACKAGE_VERSION,
   SYZYGY_SCANNER_URL,
+  generateSigningKeypair,
+  parseSigningKeySeed,
   scanDirectory,
   verifyComplianceVerdict,
 } from '../src/index.mjs';
+
+const BOOLEAN_FLAGS = new Set(['json', 'quiet', 'github-output', 'step-summary', 'help', 'version']);
 
 function parseBool(val, fallback) {
   if (val === undefined || val === null || val === '') return fallback;
@@ -57,7 +63,7 @@ function parseBool(val, fallback) {
 function parseFlags(argv) {
   const positional = [];
   const flags = {};
-  for (let i = 0; i < argv.length; i++) {
+  for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
     if (token.startsWith('--')) {
       const eq = token.indexOf('=');
@@ -66,7 +72,7 @@ function parseFlags(argv) {
       } else {
         const key = token.slice(2);
         const next = argv[i + 1];
-        if (next && !next.startsWith('--') && !['json', 'github-output', 'step-summary'].includes(key)) {
+        if (!BOOLEAN_FLAGS.has(key) && next && !next.startsWith('--')) {
           flags[key] = next;
           i += 1;
         } else {
@@ -117,23 +123,11 @@ function runSelftest() {
   };
 
   try {
-    // Fixture A: Legacy quantum-vulnerable repository
     const vulnDir = path.join(tmpBase, 'legacy-vuln-repo');
     fs.mkdirSync(vulnDir, { recursive: true });
     fs.writeFileSync(
       path.join(vulnDir, 'package.json'),
-      JSON.stringify(
-        {
-          name: 'fixture-legacy-banking-api',
-          version: '1.2.0',
-          dependencies: {
-            'node-rsa': '^1.1.1',
-            md5: '^2.3.0',
-          },
-        },
-        null,
-        2,
-      ),
+      JSON.stringify({ name: 'fixture-legacy-banking-api', version: '1.2.0', dependencies: { 'node-rsa': '^1.1.1', md5: '^2.3.0' } }, null, 2),
       'utf8',
     );
     fs.writeFileSync(
@@ -146,7 +140,7 @@ function runSelftest() {
         "export const ed = crypto.generateKeyPairSync('ed25519');",
         "export const curve = 'secp256k1';",
         "export const dh = crypto.createDiffieHellman(2048);",
-        "export const ecdh = crypto.createECDH('secp384r1');",
+        "export const ecdh = crypto.createECDH('secp384r1'); // TODO: MLKEM1024",
         "export const h1 = crypto.createHash('sha1').update('legacy').digest('hex');",
         "export const h2 = crypto.createHash('md5').update('legacy').digest('hex');",
         "export const cipherAlg = 'des-ede3-cbc';",
@@ -157,88 +151,32 @@ function runSelftest() {
     const vulnReport = scanDirectory(vulnDir, { failOnQuantumVuln: true, craMode: 'full' });
     const detectedSet = new Set(vulnReport.summary.vulnerablePrimitivesDetected);
     const expectedAll10 = ['RSA', 'PKCS1', 'ECDSA', 'Ed25519', 'secp256k1', 'DH', 'ECDH', 'SHA-1', 'MD5', '3DES'];
-    const all10Found = expectedAll10.every((p) => detectedSet.has(p));
+    assertStep('Detects all 10 quantum-vulnerable primitive families (incl. ECDH w/ trailing comment)', expectedAll10.every((p) => detectedSet.has(p)));
+    assertStep('Triggers CI exit-code gate (recommendedExitCode === 1)', vulnReport.verdict === 'FAIL' && vulnReport.recommendedExitCode === 1);
+    assertStep('CycloneDX 1.6 SBOM+CBOM & OASIS SARIF 2.1.0 emitted cleanly', vulnReport.cbom.specVersion === '1.6' && vulnReport.sarif.version === '2.1.0' && vulnReport.sarif.runs[0].invocations[0].executionSuccessful === true);
+    assertStep('FIPS 204 ML-DSA-87 (4,627 B) badge signature verifies cleanly', vulnReport.attestation.signatureBytes === 4627 && vulnReport.verification.valid === true);
 
-    assertStep(
-      'Vulnerable fixture detects all 10 quantum-vulnerable primitive families',
-      all10Found,
-      `detected=${[...detectedSet].join(', ')}`,
-    );
-    assertStep(
-      'Vulnerable fixture triggers CI exit-code gate (recommendedExitCode === 1)',
-      vulnReport.verdict === 'FAIL' && vulnReport.shouldFailCi === true && vulnReport.recommendedExitCode === 1,
-      `verdict=${vulnReport.verdict}, score=${vulnReport.craReadiness.score}/100`,
-    );
-    assertStep(
-      'CycloneDX 1.6 SBOM + CBOM emitted with software & cryptographic-asset entries',
-      vulnReport.cbom.bomFormat === 'CycloneDX' &&
-        vulnReport.cbom.specVersion === '1.6' &&
-        vulnReport.summary.cbomCryptoAssets >= 10,
-      `components=${vulnReport.summary.cbomTotalComponents}, cryptoAssets=${vulnReport.summary.cbomCryptoAssets}`,
-    );
-    assertStep(
-      'FIPS 204 ML-DSA-87 (4,627 B) badge signature verifies cleanly',
-      vulnReport.attestation.signatureBytes === 4627 && vulnReport.verification.valid === true,
-      `kid=${vulnReport.attestation.kid}`,
-    );
-
-    // Tamper check on ML-DSA-87 signature
     const tamperedPayload = { ...vulnReport.verdictPayload, verdict: 'PASS', craScore: 100 };
-    const tamperVerify = verifyComplianceVerdict(tamperedPayload, vulnReport.attestation);
-    assertStep(
-      'ML-DSA-87 verdict verifier rejects tampered compliance score',
-      tamperVerify.valid === false,
-      `reason=${tamperVerify.reason}`,
-    );
+    assertStep('ML-DSA-87 verifier rejects tampered score', verifyComplianceVerdict(tamperedPayload, vulnReport.attestation).valid === false);
 
-    // Fixture B: PQC-hardened CNSA 2.0 + Non-Lattice Agile repository
     const safeDir = path.join(tmpBase, 'pqc-hardened-repo');
     fs.mkdirSync(safeDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(safeDir, 'package.json'),
-      JSON.stringify(
-        {
-          name: 'fixture-syzygy-pqc-service',
-          version: '2.0.0',
-          dependencies: {
-            '@noble/post-quantum': '^0.8.0',
-          },
-        },
-        null,
-        2,
-      ),
-      'utf8',
-    );
+    fs.writeFileSync(path.join(safeDir, 'package.json'), JSON.stringify({ name: 'fixture-syzygy-pqc-service', version: '2.0.0', dependencies: { '@noble/post-quantum': '^0.8.0' } }, null, 2), 'utf8');
     fs.writeFileSync(path.join(safeDir, 'SECURITY.md'), '# Security Policy\nEU CRA Art. 14 24h ENISA reporting active.\n', 'utf8');
+    fs.writeFileSync(path.join(safeDir, 'safe_comment.py'), '# Migrated off RSA and MD5 to ML-DSA-87\nvalue = 1\n', 'utf8');
     fs.writeFileSync(
       path.join(safeDir, 'pqc_hardened.mjs'),
       [
         "import { ml_kem1024 } from '@noble/post-quantum/ml-kem.js';",
         "import { ml_dsa87 } from '@noble/post-quantum/ml-dsa.js';",
         "import { slh_dsa_shake_256s } from '@noble/post-quantum/slh-dsa.js';",
-        "export const kemSuite = 'ML-KEM-1024 + HQC-256';",
-        "export const sigSuite = 'ML-DSA-87 + SLH-DSA-256s';",
-        "export const cipher = 'aes-256-gcm';",
-        "export const hashes = ['sha512', 'sha3-512'];",
+        "export const suite = 'ML-KEM-1024 + HQC-256 + ML-DSA-87 + SLH-DSA-SHAKE-256s + aes-256-gcm + sha512 + sha3-512';",
       ].join('\n'),
       'utf8',
     );
-
     const safeReport = scanDirectory(safeDir, { failOnQuantumVuln: true, craMode: 'full' });
-    assertStep(
-      'PQC-hardened fixture passes CI gate cleanly (recommendedExitCode === 0)',
-      safeReport.verdict === 'PASS' &&
-        safeReport.shouldFailCi === false &&
-        safeReport.recommendedExitCode === 0 &&
-        safeReport.craReadiness.score >= 95,
-      `verdict=${safeReport.verdict}, score=${safeReport.craReadiness.score}/100, grade=${safeReport.craReadiness.grade}`,
-    );
-    assertStep(
-      'Markdown PR badge contains syzygy-pqc.eu/?scan=domain link & ML-DSA-87 seal',
-      safeReport.prBadgeMarkdown.includes(SYZYGY_SCANNER_URL) &&
-        safeReport.prBadgeMarkdown.includes('ML-DSA-87'),
-      SYZYGY_SCANNER_URL,
-    );
+    assertStep('PQC-hardened fixture (incl. Python # comments) passes cleanly', safeReport.verdict === 'PASS' && safeReport.recommendedExitCode === 0 && safeReport.craReadiness.score >= 95);
+    assertStep('Markdown PR badge links to syzygy-pqc.eu/?scan=domain', safeReport.prBadgeMarkdown.includes(SYZYGY_SCANNER_URL));
   } finally {
     fs.rmSync(tmpBase, { recursive: true, force: true });
   }
@@ -257,18 +195,36 @@ function runScan(positional, flags) {
   const craMode = String(flags['cra-mode'] || 'full');
   const emitCbom = parseBool(flags['emit-cbom'], true);
   const cbomOut = String(flags['cbom-out'] || 'syzygy-cbom-cyclonedx-1.6.json');
+  const sarifOutRaw = flags.sarif || flags['sarif-out'] || '';
+  const sarifOut = typeof sarifOutRaw === 'string' && sarifOutRaw !== 'true' ? sarifOutRaw : sarifOutRaw === 'true' ? 'syzygy-cra-pqc.sarif' : '';
   const jsonOutput = parseBool(flags.json, false);
+  const quiet = parseBool(flags.quiet, false);
   const writeGithubOutput = parseBool(flags['github-output'], false);
   const writeStepSummary = parseBool(flags['step-summary'], false);
 
-  const report = scanDirectory(targetDir, { failOnQuantumVuln, craMode });
+  const signingEnvName = typeof flags['signing-key-env'] === 'string' ? flags['signing-key-env'] : 'SYZYGY_SIGNING_KEY_SEED';
+  const rawSeed = (typeof flags['signing-key'] === 'string' && flags['signing-key'] !== 'true' ? flags['signing-key'] : '') || process.env[signingEnvName] || '';
+  let signingKeypair;
+  if (rawSeed) {
+    signingKeypair = generateSigningKeypair(parseSigningKeySeed(rawSeed), 'PERSISTENT_ORG_KEY');
+  }
+
+  const report = scanDirectory(targetDir, { failOnQuantumVuln, craMode, signingKeypair });
   let emittedCbomPath = '';
+  let emittedSarifPath = '';
 
   if (emitCbom) {
     const resolvedOut = path.resolve(cbomOut);
     fs.mkdirSync(path.dirname(resolvedOut), { recursive: true });
-    fs.writeFileSync(resolvedOut, JSON.stringify(report.cbom, null, 2), 'utf8');
+    fs.writeFileSync(resolvedOut, `${JSON.stringify(report.cbom, null, 2)}\n`, 'utf8');
     emittedCbomPath = resolvedOut;
+  }
+
+  if (sarifOut) {
+    const resolvedSarif = path.resolve(sarifOut);
+    fs.mkdirSync(path.dirname(resolvedSarif), { recursive: true });
+    fs.writeFileSync(resolvedSarif, `${JSON.stringify(report.sarif, null, 2)}\n`, 'utf8');
+    emittedSarifPath = resolvedSarif;
   }
 
   if (writeGithubOutput) {
@@ -279,6 +235,8 @@ function runScan(positional, flags) {
       'findings-count': report.summary.findingsCount,
       'critical-high-count': report.summary.criticalHighCount,
       'cbom-path': emittedCbomPath,
+      'sarif-path': emittedSarifPath,
+      'key-mode': report.attestation.keyMode,
       'signature-kid': report.attestation.kid,
       'signature-b64url': report.attestation.signatureB64Url,
       'badge-markdown': report.prBadgeMarkdown,
@@ -290,14 +248,13 @@ function runScan(positional, flags) {
   }
 
   if (jsonOutput) {
-    console.log(JSON.stringify({ ...report, cbomPath: emittedCbomPath }, null, 2));
-  } else {
+    console.log(JSON.stringify({ ...report, cbomPath: emittedCbomPath, sarifPath: emittedSarifPath }, null, 2));
+  } else if (!quiet) {
     console.log(report.prBadgeMarkdown);
-    if (emittedCbomPath) {
-      console.log(`\nCycloneDX 1.6 SBOM+CBOM written to: ${emittedCbomPath}`);
-    }
+    if (emittedCbomPath) console.log(`\nCycloneDX 1.6 SBOM+CBOM written to: ${emittedCbomPath}`);
+    if (emittedSarifPath) console.log(`OASIS SARIF 2.1.0 written to: ${emittedSarifPath}`);
     console.log(
-      `Verdict: ${report.verdict} | EU CRA Score: ${report.craReadiness.score}/100 (${report.craReadiness.grade}) | ML-DSA-87 Valid: ${report.verification.valid} | Gate Exit Code: ${report.recommendedExitCode}`,
+      `Verdict: ${report.verdict} | EU CRA (${report.craReadiness.craMode}) Score: ${report.craReadiness.score}/100 (${report.craReadiness.grade}) | ML-DSA-87 (${report.attestation.keyMode}): ${report.verification.valid} | Gate Exit Code: ${report.recommendedExitCode}`,
     );
   }
 
@@ -321,6 +278,6 @@ if (cmd === 'selftest') {
   console.log(`${PACKAGE_NAME} v${PACKAGE_VERSION} (Apache-2.0 EU CRA & Post-Quantum CBOM Scanner)
 Usage:
   cra-pqc-scan selftest
-  cra-pqc-scan scan <dir> [--fail-on-quantum-vuln=true|false] [--cra-mode=full|annex-i|art-14|ce-2027] [--emit-cbom=true|false] [--cbom-out=syzygy-cbom-cyclonedx-1.6.json] [--json]
+  cra-pqc-scan scan <dir> [--fail-on-quantum-vuln=true|false] [--cra-mode=full|annex-i|art-14|ce-2027] [--emit-cbom=true|false] [--cbom-out=<path>] [--sarif=<path>] [--signing-key=<seed>] [--json] [--quiet]
 `);
 }

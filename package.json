@@ -1,7 +1,7 @@
 {
   "name": "@syzygy-pqc/cra-pqc-action",
-  "version": "1.0.0",
-  "description": "Apache-2.0 Open-Core GitHub Action & CLI for EU Cyber Resilience Act (Regulation (EU) 2024/2847) & NIST IR 8547 / CNSA 2.0 Post-Quantum static code scanning, CycloneDX 1.6 SBOM+CBOM generation, and FIPS 204 ML-DSA-87 signed PR compliance badges.",
+  "version": "1.1.0",
+  "description": "Apache-2.0 Open-Core Offline Node 24 GitHub Action & CLI (depends exclusively on @noble/post-quantum) for EU Cyber Resilience Act (Regulation (EU) 2024/2847) & NIST IR 8547 / CNSA 2.0 static code scanning, strict CycloneDX 1.6 SBOM+CBOM & OASIS SARIF 2.1.0 generation, and FIPS 204 ML-DSA-87 signed PR compliance badges.",
   "type": "module",
   "license": "Apache-2.0",
   "author": "Syzygy Holdings B.V. (Standalone EU Entity) & Syzygy Defense, Inc. (Standalone US Entity)",
@@ -23,6 +23,7 @@
   "files": [
     "action.yml",
     "bin/",
+    "dist/",
     "src/",
     "LICENSE",
     "README.md",
@@ -38,6 +39,7 @@
     "cyclonedx",
     "cbom",
     "sbom",
+    "sarif",
     "pqc",
     "post-quantum",
     "cnsa-2.0",
