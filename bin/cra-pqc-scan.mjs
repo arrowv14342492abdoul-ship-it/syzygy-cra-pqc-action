@@ -1,4 +1,28 @@
 #!/usr/bin/env node
+/* SYZYGY_W87_LICENSE_PLG_HOOK */
+import {
+  resolveSyzygyLicense as __syzResolveLic,
+  verifySyzygyLicenseOffline as __syzVerifyLic,
+  formatCiAttestationBadge as __syzFmtBadge,
+  emitProUpgradeCta as __syzEmitCta,
+} from './_syzygyLicenseClient.mjs';
+try {
+  const __syzArgv = process.argv.slice(2);
+  const __syzJson = __syzArgv.includes('--json') || __syzArgv.includes('--sarif') || __syzArgv.some((a) => a.startsWith('--format=json') || a.startsWith('--format=sarif'));
+  const __syzQuiet = __syzArgv.includes('--quiet') || process.env.SYZYGY_QUIET === '1';
+  const __syzLic = __syzResolveLic(__syzArgv, process.env);
+  if (__syzLic.present && __syzLic.certificate) {
+    const __syzV = __syzVerifyLic(__syzLic.certificate, { crlObj: __syzLic.crl, env: process.env });
+    const __syzBadge = __syzFmtBadge(__syzV);
+    if (__syzBadge && !__syzJson && !__syzQuiet) process.stderr.write(`${__syzBadge}\n`);
+  }
+  process.on('exit', (code) => {
+    try {
+      __syzEmitCta({ pkgSlug: 'cra-pqc-action', starterSkuId: 'syz-pqc-radar-mtc-starter-mo', cliffSlug: 'cnsa2-cra-nis2-jan1', quiet: __syzQuiet, jsonMode: __syzJson, exitCode: typeof code === 'number' ? code : 0 });
+    } catch {}
+  });
+} catch {}
+/* END_SYZYGY_W87_LICENSE_PLG_HOOK */
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0

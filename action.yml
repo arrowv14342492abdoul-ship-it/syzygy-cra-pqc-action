@@ -88,3 +88,18 @@ runs:
           --cbom-out="$INPUT_CBOM_OUTPUT_PATH" \
           --github-output \
           --step-summary
+
+    - name: Write SYZYGY Compliance Summary
+      if: always()
+      shell: bash
+      run: |
+        # SYZYGY_W87_STEP_SUMMARY
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          {
+            echo "### SYZYGY Compliance Check — `@syzygy-pqc/cra-pqc-action@1.0.0`"
+            echo ""
+            echo "| Package | License | Pro / Enterprise Suite | Live Portal |"
+            echo "| :--- | :---: | :--- | :--- |"
+            echo "| `@syzygy-pqc/cra-pqc-action` | Apache-2.0 | SYZ-AGILITY-CRA Enterprise | [syzygy-pqc.eu](https://syzygy-pqc.eu/?dealroom=commercial&pkg=cra-pqc-action&cliff=cnsa2-cra-nis2-jan1&sku=syz-pqc-radar-mtc-starter-mo) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+        fi

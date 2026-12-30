@@ -5,7 +5,7 @@
   "type": "module",
   "license": "Apache-2.0",
   "author": "Syzygy Holdings B.V. (Standalone EU Entity) & Syzygy Defense, Inc. (Standalone US Entity)",
-  "homepage": "https://syzygy-pqc.eu/?scan=domain",
+  "homepage": "https://syzygy-pqc.eu/?dealroom=commercial&pkg=cra-pqc-action",
   "bugs": {
     "url": "https://github.com/arrowv14342492abdoul-ship-it/syzygy-cra-pqc-action/issues"
   },
@@ -26,7 +26,8 @@
     "src/",
     "LICENSE",
     "README.md",
-    "SECURITY.md"
+    "SECURITY.md",
+    "NOTICE"
   ],
   "engines": {
     "node": ">=22.0.0"
